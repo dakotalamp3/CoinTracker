@@ -1,0 +1,156 @@
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/smtp"
+	"net/url"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+func verifyRecaptcha(recaptchaResponse string) (bool, error) {
+	resp, err := httpClient.PostForm("https://www.google.com/recaptcha/api/siteverify",
+		url.Values{
+			"secret":   {secretKey},
+			"response": {recaptchaResponse},
+		})
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+
+	var recaptchaResp RecaptchaResponse
+	if err := json.NewDecoder(resp.Body).Decode(&recaptchaResp); err != nil {
+		return false, err
+	}
+
+	return recaptchaResp.Success, nil
+}
+
+func sendMessageEmail(email, subject, body string) error {
+	smtpHost := getEnv("SMTP_HOST", "smtp.yandex.ru")
+	smtpPort := getEnv("SMTP_PORT", "587")
+	username := getEnv("SMTP_USER", "")
+	password := getEnv("SMTP_PASSWORD", "")
+
+	if username == "" || password == "" {
+		return fmt.Errorf("SMTP учётные данные не заданы в переменных окружения")
+	}
+
+	subject = "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(subject)) + "?="
+
+	msg := []byte("From: " + username + "\r\n" +
+		"To: " + email + "\r\n" +
+		"Subject: " + subject + "\r\n" +
+		"\r\n" +
+		body + "\r\n")
+
+	auth := smtp.PlainAuth("", username, password, smtpHost)
+
+	err := smtp.SendMail(smtpHost+":"+smtpPort, auth, username, []string{email}, msg)
+	if err != nil {
+		return fmt.Errorf("Ошибка при отправке: %w", err)
+	}
+
+	return nil
+}
+
+func generateSignUpToken() string {
+	return fmt.Sprintf("%x", time.Now().UnixNano())
+}
+
+func isPasswordStrong(password string) bool {
+	if len(password) < 8 {
+		return false
+	}
+	hasUpper := false
+	hasLower := false
+	hasDigit := false
+
+	for _, char := range password {
+		switch {
+		case char >= 'A' && char <= 'Z':
+			hasUpper = true
+		case char >= 'a' && char <= 'z':
+			hasLower = true
+		case char >= '0' && char <= '9':
+			hasDigit = true
+		}
+	}
+
+	return hasUpper && hasLower && hasDigit
+}
+
+func hashPassword(password string) (string, error) {
+	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(bytes), err
+}
+
+func deriveAESKey(key string) []byte {
+	sum := sha256.Sum256([]byte(key))
+	return sum[:]
+}
+
+// Encrypt шифрует строку с использованием AES-256-GCM и детерминированного nonce
+// на базе HMAC-SHA256 для сохранения возможности точного поиска по зашифрованным полям в БД.
+func Encrypt(plaintext, key string) string {
+	aesKey := deriveAESKey(key)
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		return ""
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return ""
+	}
+
+	mac := hmac.New(sha256.New, aesKey)
+	mac.Write([]byte(plaintext))
+	nonce := mac.Sum(nil)[:gcm.NonceSize()]
+
+	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
+	return base64.StdEncoding.EncodeToString(sealed)
+}
+
+// caesarDecrypt расшифровывает данные, зашифрованные методом AES-256-GCM.
+func caesarDecrypt(ciphertext, key string) string {
+	raw, err := base64.StdEncoding.DecodeString(ciphertext)
+	if err != nil {
+		return ""
+	}
+	aesKey := deriveAESKey(key)
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		return ""
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return ""
+	}
+	nonceSize := gcm.NonceSize()
+	if len(raw) < nonceSize {
+		return ""
+	}
+	nonce, data := raw[:nonceSize], raw[nonceSize:]
+	plaintext, err := gcm.Open(nil, nonce, data, nil)
+	if err != nil {
+		return ""
+	}
+	return string(plaintext)
+}
+
+func isEmail(input string) bool {
+	return strings.Contains(input, "@") && strings.Contains(input, ".")
+}
+
+func joinHistory(history []string) string {
+	return fmt.Sprintf("%s", history)
+}
