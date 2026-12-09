@@ -4,10 +4,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/smtp"
 	"net/url"
 	"strings"
@@ -95,12 +98,16 @@ func hashPassword(password string) (string, error) {
 }
 
 func deriveAESKey(key string) []byte {
-	sum := sha256.Sum256([]byte(key))
+	sum := sha256.Sum256([]byte(key + ":aes-gcm"))
 	return sum[:]
 }
 
-// Encrypt шифрует строку с использованием AES-256-GCM и детерминированного nonce
-// на базе HMAC-SHA256 для сохранения возможности точного поиска по зашифрованным полям в БД.
+func deriveHMACKey(key string) []byte {
+	sum := sha256.Sum256([]byte(key + ":blind-index"))
+	return sum[:]
+}
+
+// Encrypt шифрует строку методом AES-256-GCM со случайным 12-байтным nonce (crypto/rand).
 func Encrypt(plaintext, key string) string {
 	aesKey := deriveAESKey(key)
 	block, err := aes.NewCipher(aesKey)
@@ -112,15 +119,23 @@ func Encrypt(plaintext, key string) string {
 		return ""
 	}
 
-	mac := hmac.New(sha256.New, aesKey)
-	mac.Write([]byte(plaintext))
-	nonce := mac.Sum(nil)[:gcm.NonceSize()]
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return ""
+	}
 
 	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
 	return base64.StdEncoding.EncodeToString(sealed)
 }
 
-// caesarDecrypt расшифровывает данные, зашифрованные методом AES-256-GCM.
+// BlindIndex вычисляет детерминированный HMAC-SHA256 индекс для точного поиска по зашифрованным полям в БД.
+func BlindIndex(plaintext, key string) string {
+	mac := hmac.New(sha256.New, deriveHMACKey(key))
+	mac.Write([]byte(plaintext))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// caesarDecrypt расшифровывает данные, зашифрованные методом AES-256-GCM со случайным nonce.
 func caesarDecrypt(ciphertext, key string) string {
 	raw, err := base64.StdEncoding.DecodeString(ciphertext)
 	if err != nil {

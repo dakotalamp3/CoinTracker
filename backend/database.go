@@ -52,7 +52,7 @@ func cleanUpExpiredTokens() {
 			}
 		}
 
-		resTg, err := db.Exec("UPDATE users SET telegram_id = NULL, telegram_id_token = NULL, telegram_id_token_del_time = NULL WHERE telegram_id_token IS NOT NULL AND telegram_id_token_del_time < ?", now)
+		resTg, err := db.Exec("UPDATE users SET telegram_id = NULL, telegram_id_hash = NULL, telegram_id_token = NULL, telegram_id_token_del_time = NULL WHERE telegram_id_token IS NOT NULL AND telegram_id_token_del_time < ?", now)
 		if err == nil {
 			rows, _ := resTg.RowsAffected()
 			if rows > 0 {

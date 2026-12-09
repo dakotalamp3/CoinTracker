@@ -21,7 +21,7 @@ func isSessionAuthorizedAndNotBanned(w http.ResponseWriter, r *http.Request) boo
 		return false
 	}
 	var isBanned bool
-	err = db.QueryRow("SELECT is_banned FROM users WHERE login = ?", Encrypt(login, shift)).Scan(&isBanned)
+	err = db.QueryRow("SELECT is_banned FROM users WHERE login_hash = ?", BlindIndex(login, shift)).Scan(&isBanned)
 	if err != nil || isBanned {
 		session.Options.MaxAge = -1
 		session.Values = make(map[interface{}]interface{})

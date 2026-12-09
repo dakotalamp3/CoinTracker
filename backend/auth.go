@@ -24,12 +24,12 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedEmail := Encrypt(user.Email, shift)
 	originalEmail := user.Email
-	user.Email = hashedEmail
+	emailHash := BlindIndex(originalEmail, shift)
+	user.Email = Encrypt(originalEmail, shift)
 
 	var existingUser User
-	err = db.QueryRow("SELECT login, email, sign_up_token FROM users WHERE email = ?", user.Email).Scan(&existingUser.Login, &existingUser.Email, &existingUser.SignUpToken)
+	err = db.QueryRow("SELECT login, email, sign_up_token FROM users WHERE email_hash = ?", emailHash).Scan(&existingUser.Login, &existingUser.Email, &existingUser.SignUpToken)
 	if err == nil {
 		if existingUser.SignUpToken == nil {
 			http.Error(w, "UserAlreadyExistsWithEmailAndNoToken", http.StatusConflict)
@@ -43,10 +43,10 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedLogin := Encrypt(user.Login, shift)
-	user.Login = hashedLogin
+	loginHash := BlindIndex(user.Login, shift)
+	user.Login = Encrypt(user.Login, shift)
 
-	err = db.QueryRow("SELECT login, email, sign_up_token FROM users WHERE login = ?", user.Login).Scan(&existingUser.Login, &existingUser.Email, &existingUser.SignUpToken)
+	err = db.QueryRow("SELECT login, email, sign_up_token FROM users WHERE login_hash = ?", loginHash).Scan(&existingUser.Login, &existingUser.Email, &existingUser.SignUpToken)
 	if err == nil {
 		http.Error(w, "UserAlreadyExistsWithLogin", http.StatusConflict)
 		return
@@ -102,12 +102,12 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 
 	query := `
         INSERT INTO users (
-            login, email, password, telegram_id, is_banned, ban_date, banned_by, ban_reason, 
+            login, login_hash, email, email_hash, password, telegram_id, is_banned, ban_date, banned_by, ban_reason, 
             unban_date, unbanned_by, unban_reason, is_admin, admin_add_date, admin_added_by, 
             admin_add_reason, admin_remove_date, admin_removed_by, admin_remove_reason, 
             super_admin, sign_up_token, sign_up_token_del_time, recovery_token, 
             recovery_token_del_time, coins_list, telegram_id_token, telegram_id_token_del_time
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE 
             password = VALUES(password),
             sign_up_token = VALUES(sign_up_token),
@@ -116,7 +116,7 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
     `
 
 	_, err = db.Exec(query,
-		user.Login, user.Email, user.Password, user.TelegramID, user.IsBanned, user.BanDate, user.BannedBy, user.BanReason, user.UnBanDate, user.UnBannedBy, user.UnBanReason, user.IsAdmin, user.AdminAddDate, user.AdminAddedBy, user.AdminAddReason, user.AdminRemoveDate, user.AdminRemovedBy, user.AdminRemoveReason, user.SuperAdmin, user.SignUpToken, user.SignUpTokenDelTime, user.RecoveryToken, user.RecoveryTokenDelTime, string(coinsJSON), user.TelegramIDToken, user.TelegramIDTokenDelTime)
+		user.Login, loginHash, user.Email, emailHash, user.Password, user.TelegramID, user.IsBanned, user.BanDate, user.BannedBy, user.BanReason, user.UnBanDate, user.UnBannedBy, user.UnBanReason, user.IsAdmin, user.AdminAddDate, user.AdminAddedBy, user.AdminAddReason, user.AdminRemoveDate, user.AdminRemovedBy, user.AdminRemoveReason, user.SuperAdmin, user.SignUpToken, user.SignUpTokenDelTime, user.RecoveryToken, user.RecoveryTokenDelTime, string(coinsJSON), user.TelegramIDToken, user.TelegramIDTokenDelTime)
 	if err != nil {
 		log.Println("Ошибка при вставке пользователя в базу данных:", err)
 		http.Error(w, "UserAlreadySignUp", http.StatusInternalServerError)
@@ -181,12 +181,11 @@ func recoveryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedEmail := Encrypt(requestBody.Email, shift)
 	originalEmail := requestBody.Email
-	requestBody.Email = hashedEmail
+	emailHash := BlindIndex(originalEmail, shift)
 
 	var user User
-	err = db.QueryRow("SELECT login, email, is_banned, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE email = ?", requestBody.Email).Scan(&user.Login, &user.Email, &user.IsBanned, &user.SignUpToken, &user.SignUpTokenDelTime, &user.RecoveryToken, &user.RecoveryTokenDelTime)
+	err = db.QueryRow("SELECT login, email, is_banned, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE email_hash = ?", emailHash).Scan(&user.Login, &user.Email, &user.IsBanned, &user.SignUpToken, &user.SignUpTokenDelTime, &user.RecoveryToken, &user.RecoveryTokenDelTime)
 
 	if err == sql.ErrNoRows {
 		http.Error(w, "UserNotFound", http.StatusNotFound)
@@ -216,7 +215,7 @@ func recoveryHandler(w http.ResponseWriter, r *http.Request) {
 	t := time.Now().Add(time.Hour)
 	user.RecoveryTokenDelTime = &t
 
-	_, err = db.Exec("UPDATE users SET recovery_token = ?, recovery_token_del_time = ? WHERE email = ?", user.RecoveryToken, user.RecoveryTokenDelTime, user.Email)
+	_, err = db.Exec("UPDATE users SET recovery_token = ?, recovery_token_del_time = ? WHERE email_hash = ?", user.RecoveryToken, user.RecoveryTokenDelTime, emailHash)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
@@ -316,18 +315,17 @@ func logInHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
-	hashedLogin := Encrypt(user.Login, shift)
 	originalLogin := user.Login
-	user.Login = hashedLogin
+	lookupHash := BlindIndex(originalLogin, shift)
 
 	var storedUser User
 	var query string
 	if isEmail(originalLogin) {
-		query = "SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE email = ?"
-		err = db.QueryRow(query, user.Login).Scan(&storedUser.Login, &storedUser.Email, &storedUser.Password, &storedUser.IsBanned, &storedUser.IsAdmin, &storedUser.SignUpToken, &storedUser.SignUpTokenDelTime, &storedUser.RecoveryToken, &storedUser.RecoveryTokenDelTime)
+		query = "SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE email_hash = ?"
+		err = db.QueryRow(query, lookupHash).Scan(&storedUser.Login, &storedUser.Email, &storedUser.Password, &storedUser.IsBanned, &storedUser.IsAdmin, &storedUser.SignUpToken, &storedUser.SignUpTokenDelTime, &storedUser.RecoveryToken, &storedUser.RecoveryTokenDelTime)
 	} else {
-		query = "SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE login = ?"
-		err = db.QueryRow(query, user.Login).Scan(&storedUser.Login, &storedUser.Email, &storedUser.Password, &storedUser.IsBanned, &storedUser.IsAdmin, &storedUser.SignUpToken, &storedUser.SignUpTokenDelTime, &storedUser.RecoveryToken, &storedUser.RecoveryTokenDelTime)
+		query = "SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE login_hash = ?"
+		err = db.QueryRow(query, lookupHash).Scan(&storedUser.Login, &storedUser.Email, &storedUser.Password, &storedUser.IsBanned, &storedUser.IsAdmin, &storedUser.SignUpToken, &storedUser.SignUpTokenDelTime, &storedUser.RecoveryToken, &storedUser.RecoveryTokenDelTime)
 	}
 
 	if err != nil {
@@ -390,10 +388,8 @@ func handleAuthentication(w http.ResponseWriter, r *http.Request) {
 	session, err := store.Get(r, "session-name")
 	if err == nil && session.Values["authenticated"] != nil {
 		login := session.Values["userLogin"].(string)
-
-		hashedLogin := Encrypt(login, shift)
 		originalLogin := login
-		login = hashedLogin
+		loginHash := BlindIndex(login, shift)
 
 		var coinsJSON []byte
 		var coinsList []string
@@ -403,7 +399,7 @@ func handleAuthentication(w http.ResponseWriter, r *http.Request) {
 		var telegramID sql.NullString
 		var email string
 
-		err = db.QueryRow("SELECT coins_list, email, is_admin, telegram_id, super_admin, is_banned FROM users WHERE login = ?", login).Scan(&coinsJSON, &email, &isAdmin, &telegramID, &isSuperAdmin, &isBanned)
+		err = db.QueryRow("SELECT coins_list, email, is_admin, telegram_id, super_admin, is_banned FROM users WHERE login_hash = ?", loginHash).Scan(&coinsJSON, &email, &isAdmin, &telegramID, &isSuperAdmin, &isBanned)
 
 		if err == nil {
 			if isBanned {

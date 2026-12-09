@@ -20,8 +20,7 @@ func BanUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	adminLogin := session.Values["userLogin"].(string)
-	hashedLogin := Encrypt(adminLogin, shift)
-	adminLogin = hashedLogin
+	adminLoginHash := BlindIndex(adminLogin, shift)
 
 	err = json.NewDecoder(r.Body).Decode(&requestData)
 	if err != nil {
@@ -29,15 +28,14 @@ func BanUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedEmail := Encrypt(requestData.Email, shift)
 	originalEmail := requestData.Email
-	requestData.Email = hashedEmail
+	targetHash := BlindIndex(originalEmail, shift)
 
 	var adminUser User
 	var targetUser User
 
-	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login = ?"
-	err = db.QueryRow(query, adminLogin).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
+	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login_hash = ?"
+	err = db.QueryRow(query, adminLoginHash).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
@@ -49,11 +47,11 @@ func BanUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isEmail(originalEmail) {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, unban_reason FROM users WHERE email = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.UnBanReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, unban_reason FROM users WHERE email_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.UnBanReason)
 	} else {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, unban_reason FROM users WHERE login = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.UnBanReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, unban_reason FROM users WHERE login_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.UnBanReason)
 	}
 
 	if err != nil {
@@ -116,8 +114,7 @@ func UnBanUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	adminLogin := session.Values["userLogin"].(string)
-	hashedLogin := Encrypt(adminLogin, shift)
-	adminLogin = hashedLogin
+	adminLoginHash := BlindIndex(adminLogin, shift)
 
 	err = json.NewDecoder(r.Body).Decode(&requestData)
 	if err != nil {
@@ -125,15 +122,14 @@ func UnBanUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedEmail := Encrypt(requestData.Email, shift)
 	originalEmail := requestData.Email
-	requestData.Email = hashedEmail
+	targetHash := BlindIndex(originalEmail, shift)
 
 	var adminUser User
 	var targetUser User
 
-	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login = ?"
-	err = db.QueryRow(query, adminLogin).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
+	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login_hash = ?"
+	err = db.QueryRow(query, adminLoginHash).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
@@ -145,11 +141,11 @@ func UnBanUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isEmail(originalEmail) {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, ban_reason FROM users WHERE email = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.BanReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, ban_reason FROM users WHERE email_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.BanReason)
 	} else {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, ban_reason FROM users WHERE login = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.BanReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, ban_reason FROM users WHERE login_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.BanReason)
 	}
 
 	if err != nil {
@@ -212,8 +208,7 @@ func AddAdminHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	adminLogin := session.Values["userLogin"].(string)
-	hashedLogin := Encrypt(adminLogin, shift)
-	adminLogin = hashedLogin
+	adminLoginHash := BlindIndex(adminLogin, shift)
 
 	err = json.NewDecoder(r.Body).Decode(&requestData)
 	if err != nil {
@@ -221,15 +216,14 @@ func AddAdminHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedEmail := Encrypt(requestData.Email, shift)
 	originalEmail := requestData.Email
-	requestData.Email = hashedEmail
+	targetHash := BlindIndex(originalEmail, shift)
 
 	var adminUser User
 	var targetUser User
 
-	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login = ?"
-	err = db.QueryRow(query, adminLogin).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
+	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login_hash = ?"
+	err = db.QueryRow(query, adminLoginHash).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
@@ -246,11 +240,11 @@ func AddAdminHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isEmail(originalEmail) {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_remove_reason FROM users WHERE email = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminRemoveReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_remove_reason FROM users WHERE email_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminRemoveReason)
 	} else {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_remove_reason FROM users WHERE login = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminRemoveReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_remove_reason FROM users WHERE login_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminRemoveReason)
 	}
 
 	if err != nil {
@@ -311,8 +305,7 @@ func DeleteAdminHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	adminLogin := session.Values["userLogin"].(string)
-	hashedLogin := Encrypt(adminLogin, shift)
-	adminLogin = hashedLogin
+	adminLoginHash := BlindIndex(adminLogin, shift)
 
 	err = json.NewDecoder(r.Body).Decode(&requestData)
 	if err != nil {
@@ -320,15 +313,14 @@ func DeleteAdminHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedEmail := Encrypt(requestData.Email, shift)
 	originalEmail := requestData.Email
-	requestData.Email = hashedEmail
+	targetHash := BlindIndex(originalEmail, shift)
 
 	var adminUser User
 	var targetUser User
 
-	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login = ?"
-	err = db.QueryRow(query, adminLogin).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
+	query := "SELECT login, email, is_admin, super_admin FROM users WHERE login_hash = ?"
+	err = db.QueryRow(query, adminLoginHash).Scan(&adminUser.Login, &adminUser.Email, &adminUser.IsAdmin, &adminUser.SuperAdmin)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
@@ -345,11 +337,11 @@ func DeleteAdminHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isEmail(originalEmail) {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_add_reason FROM users WHERE email = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminAddReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_add_reason FROM users WHERE email_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminAddReason)
 	} else {
-		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_add_reason FROM users WHERE login = ?"
-		err = db.QueryRow(query, requestData.Email).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminAddReason)
+		query = "SELECT login, email, is_banned, is_admin, super_admin, admin_add_reason FROM users WHERE login_hash = ?"
+		err = db.QueryRow(query, targetHash).Scan(&targetUser.Login, &targetUser.Email, &targetUser.IsBanned, &targetUser.IsAdmin, &targetUser.SuperAdmin, &targetUser.AdminAddReason)
 	}
 
 	if err != nil {

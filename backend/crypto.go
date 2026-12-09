@@ -237,11 +237,11 @@ func saveCoinHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userLogin := session.Values["userLogin"].(string)
-	userLogin = Encrypt(userLogin, shift)
+	loginHash := BlindIndex(userLogin, shift)
 
 	var coinsJSON []byte
 	var isBanned bool
-	err = db.QueryRow("SELECT coins_list, is_banned FROM users WHERE login = ?", userLogin).Scan(&coinsJSON, &isBanned)
+	err = db.QueryRow("SELECT coins_list, is_banned FROM users WHERE login_hash = ?", loginHash).Scan(&coinsJSON, &isBanned)
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
@@ -270,7 +270,7 @@ func saveCoinHandler(w http.ResponseWriter, r *http.Request) {
 	if !exists {
 		coinsList = append(coinsList, requestData.Symbol)
 		newJSON, _ := json.Marshal(coinsList)
-		_, err = db.Exec("UPDATE users SET coins_list = ? WHERE login = ?", string(newJSON), userLogin)
+		_, err = db.Exec("UPDATE users SET coins_list = ? WHERE login_hash = ?", string(newJSON), loginHash)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -299,11 +299,11 @@ func removeCoinHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userLogin := session.Values["userLogin"].(string)
-	userLogin = Encrypt(userLogin, shift)
+	loginHash := BlindIndex(userLogin, shift)
 
 	var coinsJSON []byte
 	var isBanned bool
-	err = db.QueryRow("SELECT coins_list, is_banned FROM users WHERE login = ?", userLogin).Scan(&coinsJSON, &isBanned)
+	err = db.QueryRow("SELECT coins_list, is_banned FROM users WHERE login_hash = ?", loginHash).Scan(&coinsJSON, &isBanned)
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
@@ -332,7 +332,7 @@ func removeCoinHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	newJSON, _ := json.Marshal(newList)
-	_, err = db.Exec("UPDATE users SET coins_list = ? WHERE login = ?", string(newJSON), userLogin)
+	_, err = db.Exec("UPDATE users SET coins_list = ? WHERE login_hash = ?", string(newJSON), loginHash)
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return

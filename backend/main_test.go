@@ -84,21 +84,28 @@ func TestEncryptDecryptAES(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			enc1 := Encrypt(tt.data, shift)
 			enc2 := Encrypt(tt.data, shift)
-			assert.Equal(t, enc1, enc2, "Deterministic nonce must produce identical ciphertext for SQL lookup")
-			assert.NotEqual(t, tt.data, enc1)
-			dec := caesarDecrypt(enc1, shift)
-			assert.Equal(t, tt.data, dec)
+			assert.NotEqual(t, enc1, enc2, "Random nonce must produce different ciphertexts for identical plaintext")
+			if tt.data != "" {
+				assert.NotEqual(t, tt.data, enc1)
+			}
+			assert.Equal(t, tt.data, caesarDecrypt(enc1, shift))
+			assert.Equal(t, tt.data, caesarDecrypt(enc2, shift))
+
+			idx1 := BlindIndex(tt.data, shift)
+			idx2 := BlindIndex(tt.data, shift)
+			assert.Equal(t, idx1, idx2, "HMAC-SHA256 blind index must be deterministic for SQL lookup")
+			assert.Len(t, idx1, 64)
 		})
 	}
 }
 
 func TestRegisterHandler(t *testing.T) {
 	t.Run("Successful registration", func(t *testing.T) {
-		mock.ExpectQuery("SELECT login, email, sign_up_token FROM users WHERE email =").
-			WithArgs(Encrypt("new@example.com", shift)).
+		mock.ExpectQuery("SELECT login, email, sign_up_token FROM users WHERE email_hash =").
+			WithArgs(BlindIndex("new@example.com", shift)).
 			WillReturnError(sql.ErrNoRows)
-		mock.ExpectQuery("SELECT login, email, sign_up_token FROM users WHERE login =").
-			WithArgs(Encrypt("newuser", shift)).
+		mock.ExpectQuery("SELECT login, email, sign_up_token FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("newuser", shift)).
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectExec("INSERT INTO users").
 			WillReturnResult(sqlmock.NewResult(1, 1))
@@ -123,8 +130,8 @@ func TestRegisterHandler(t *testing.T) {
 	})
 
 	t.Run("Email already exists", func(t *testing.T) {
-		mock.ExpectQuery("SELECT login, email, sign_up_token FROM users WHERE email =").
-			WithArgs(Encrypt("dup@example.com", shift)).
+		mock.ExpectQuery("SELECT login, email, sign_up_token FROM users WHERE email_hash =").
+			WithArgs(BlindIndex("dup@example.com", shift)).
 			WillReturnRows(sqlmock.NewRows([]string{"login", "email", "sign_up_token"}).
 				AddRow("encLogin", "encEmail", nil))
 
@@ -145,8 +152,8 @@ func TestLogInHandler(t *testing.T) {
 	t.Run("Successful login with email", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{"login", "email", "password", "is_banned", "is_admin", "sign_up_token", "sign_up_token_del_time", "recovery_token", "recovery_token_del_time"}).
 			AddRow(Encrypt("testuser", shift), Encrypt("test@example.com", shift), string(hashedPassword), false, false, nil, nil, nil, nil)
-		mock.ExpectQuery("SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE email =").
-			WithArgs(Encrypt("test@example.com", shift)).
+		mock.ExpectQuery("SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE email_hash =").
+			WithArgs(BlindIndex("test@example.com", shift)).
 			WillReturnRows(rows)
 
 		body, _ := json.Marshal(User{Login: "test@example.com", Password: "Password123"})
@@ -161,8 +168,8 @@ func TestLogInHandler(t *testing.T) {
 	t.Run("Successful login with username", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{"login", "email", "password", "is_banned", "is_admin", "sign_up_token", "sign_up_token_del_time", "recovery_token", "recovery_token_del_time"}).
 			AddRow(Encrypt("testuser", shift), Encrypt("test@example.com", shift), string(hashedPassword), false, false, nil, nil, nil, nil)
-		mock.ExpectQuery("SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE login =").
-			WithArgs(Encrypt("testuser", shift)).
+		mock.ExpectQuery("SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("testuser", shift)).
 			WillReturnRows(rows)
 
 		body, _ := json.Marshal(User{Login: "testuser", Password: "Password123"})
@@ -177,8 +184,8 @@ func TestLogInHandler(t *testing.T) {
 	t.Run("Banned user cannot log in", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{"login", "email", "password", "is_banned", "is_admin", "sign_up_token", "sign_up_token_del_time", "recovery_token", "recovery_token_del_time"}).
 			AddRow(Encrypt("banneduser", shift), Encrypt("ban@example.com", shift), string(hashedPassword), true, false, nil, nil, nil, nil)
-		mock.ExpectQuery("SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE login =").
-			WithArgs(Encrypt("banneduser", shift)).
+		mock.ExpectQuery("SELECT login, email, password, is_banned, is_admin, sign_up_token, sign_up_token_del_time, recovery_token, recovery_token_del_time FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("banneduser", shift)).
 			WillReturnRows(rows)
 
 		body, _ := json.Marshal(User{Login: "banneduser", Password: "Password123"})
@@ -198,8 +205,8 @@ func TestBannedUserWithExistingSession(t *testing.T) {
 	t.Run("handleAuthentication rejects existing cookie if user is banned", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{"coins_list", "email", "is_admin", "telegram_id", "super_admin", "is_banned"}).
 			AddRow([]byte(`["BTCUSDT"]`), Encrypt("active@example.com", shift), false, nil, false, true)
-		mock.ExpectQuery("SELECT coins_list, email, is_admin, telegram_id, super_admin, is_banned FROM users WHERE login =").
-			WithArgs(Encrypt("active_user", shift)).
+		mock.ExpectQuery("SELECT coins_list, email, is_admin, telegram_id, super_admin, is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("active_user", shift)).
 			WillReturnRows(rows)
 
 		req := httptest.NewRequest("GET", "/api/authenticate", nil)
@@ -218,8 +225,8 @@ func TestBannedUserWithExistingSession(t *testing.T) {
 	t.Run("saveCoinHandler rejects existing cookie if user is banned", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{"coins_list", "is_banned"}).
 			AddRow([]byte(`["BTCUSDT"]`), true)
-		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login =").
-			WithArgs(Encrypt("active_user", shift)).
+		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("active_user", shift)).
 			WillReturnRows(rows)
 
 		body, _ := json.Marshal(map[string]string{"symbol": "ETHUSDT"})
@@ -294,11 +301,11 @@ func TestSaveAndRemoveCoinHandler(t *testing.T) {
 	cookie := makeSessionCookie(t, "testuser")
 
 	t.Run("Save new coin BTCUSDT", func(t *testing.T) {
-		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login =").
-			WithArgs(Encrypt("testuser", shift)).
+		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("testuser", shift)).
 			WillReturnRows(sqlmock.NewRows([]string{"coins_list", "is_banned"}).AddRow([]byte(`[]`), false))
-		mock.ExpectExec("UPDATE users SET coins_list = \\? WHERE login = \\?").
-			WithArgs(`["BTCUSDT"]`, Encrypt("testuser", shift)).
+		mock.ExpectExec("UPDATE users SET coins_list = \\? WHERE login_hash = \\?").
+			WithArgs(`["BTCUSDT"]`, BlindIndex("testuser", shift)).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 
 		body, _ := json.Marshal(map[string]string{"symbol": "BTCUSDT"})
@@ -312,8 +319,8 @@ func TestSaveAndRemoveCoinHandler(t *testing.T) {
 	})
 
 	t.Run("Duplicate coin is not added twice", func(t *testing.T) {
-		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login =").
-			WithArgs(Encrypt("testuser", shift)).
+		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("testuser", shift)).
 			WillReturnRows(sqlmock.NewRows([]string{"coins_list", "is_banned"}).AddRow([]byte(`["BTCUSDT"]`), false))
 
 		body, _ := json.Marshal(map[string]string{"symbol": "BTCUSDT"})
@@ -327,11 +334,11 @@ func TestSaveAndRemoveCoinHandler(t *testing.T) {
 	})
 
 	t.Run("Remove coin BTCUSDT", func(t *testing.T) {
-		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login =").
-			WithArgs(Encrypt("testuser", shift)).
+		mock.ExpectQuery("SELECT coins_list, is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("testuser", shift)).
 			WillReturnRows(sqlmock.NewRows([]string{"coins_list", "is_banned"}).AddRow([]byte(`["BTCUSDT","ETHUSDT"]`), false))
-		mock.ExpectExec("UPDATE users SET coins_list = \\? WHERE login = \\?").
-			WithArgs(`["ETHUSDT"]`, Encrypt("testuser", shift)).
+		mock.ExpectExec("UPDATE users SET coins_list = \\? WHERE login_hash = \\?").
+			WithArgs(`["ETHUSDT"]`, BlindIndex("testuser", shift)).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 
 		body, _ := json.Marshal(map[string]string{"symbol": "BTCUSDT"})
@@ -402,12 +409,12 @@ func TestBanAndUnBanUserHandler(t *testing.T) {
 	adminCookie := makeSessionCookie(t, "admin")
 
 	t.Run("Admin successfully bans regular user", func(t *testing.T) {
-		mock.ExpectQuery("SELECT login, email, is_admin, super_admin FROM users WHERE login =").
-			WithArgs(Encrypt("admin", shift)).
+		mock.ExpectQuery("SELECT login, email, is_admin, super_admin FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("admin", shift)).
 			WillReturnRows(sqlmock.NewRows([]string{"login", "email", "is_admin", "super_admin"}).
 				AddRow(Encrypt("admin", shift), Encrypt("admin@example.com", shift), true, false))
-		mock.ExpectQuery("SELECT login, email, is_banned, is_admin, super_admin, unban_reason FROM users WHERE email =").
-			WithArgs(Encrypt("user@example.com", shift)).
+		mock.ExpectQuery("SELECT login, email, is_banned, is_admin, super_admin, unban_reason FROM users WHERE email_hash =").
+			WithArgs(BlindIndex("user@example.com", shift)).
 			WillReturnRows(sqlmock.NewRows([]string{"login", "email", "is_banned", "is_admin", "super_admin", "unban_reason"}).
 				AddRow(Encrypt("user", shift), Encrypt("user@example.com", shift), false, false, false, nil))
 		mock.ExpectExec("UPDATE users SET is_banned = TRUE").

@@ -21,18 +21,17 @@ func submitTgIdHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusBadRequest)
 		return
 	}
-	hashedLogin := Encrypt(requestData.Login, shift)
-	requestData.Login = hashedLogin
-
-	hashedTelegramID := Encrypt(requestData.TelegramID, shift)
+	loginHash := BlindIndex(requestData.Login, shift)
+	tgIDHash := BlindIndex(requestData.TelegramID, shift)
 	originalTelegramID := requestData.TelegramID
-	requestData.TelegramID = hashedTelegramID
+	encryptedTelegramID := Encrypt(requestData.TelegramID, shift)
 
+	var existingLoginHash string
 	var existingUser User
-	err = db.QueryRow("SELECT login, telegram_id_token, telegram_id_token_del_time FROM users WHERE telegram_id = ?", requestData.TelegramID).Scan(&existingUser.Login, &existingUser.TelegramIDToken, &existingUser.TelegramIDTokenDelTime)
+	err = db.QueryRow("SELECT login_hash, telegram_id_token, telegram_id_token_del_time FROM users WHERE telegram_id_hash = ?", tgIDHash).Scan(&existingLoginHash, &existingUser.TelegramIDToken, &existingUser.TelegramIDTokenDelTime)
 
 	if err == nil {
-		if existingUser.Login != requestData.Login {
+		if existingLoginHash != loginHash {
 			http.Error(w, "TgIdAlreadyAnotherUser", http.StatusConflict)
 			return
 		}
@@ -62,8 +61,8 @@ func submitTgIdHandler(w http.ResponseWriter, r *http.Request) {
 
 	TelegramIDTokenDelTime := time.Now().Add(time.Hour)
 
-	_, err = db.Exec("UPDATE users SET telegram_id = ?, telegram_id_token = ?, telegram_id_token_del_time = ? WHERE login = ?",
-		requestData.TelegramID, TelegramIDToken, TelegramIDTokenDelTime, requestData.Login)
+	_, err = db.Exec("UPDATE users SET telegram_id = ?, telegram_id_hash = ?, telegram_id_token = ?, telegram_id_token_del_time = ? WHERE login_hash = ?",
+		encryptedTelegramID, tgIDHash, TelegramIDToken, TelegramIDTokenDelTime, loginHash)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
