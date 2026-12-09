@@ -244,9 +244,9 @@ func TestBannedUserWithExistingSession(t *testing.T) {
 func TestExpiredTokens(t *testing.T) {
 	t.Run("Expired sign_up_token returns success=false", func(t *testing.T) {
 		expiredTime := time.Now().Add(-2 * time.Hour)
-		rows := sqlmock.NewRows([]string{"login", "email", "sign_up_token_del_time"}).
-			AddRow(Encrypt("testuser", shift), Encrypt("test@example.com", shift), expiredTime)
-		mock.ExpectQuery("SELECT login, email, sign_up_token_del_time FROM users WHERE sign_up_token =").
+		rows := sqlmock.NewRows([]string{"login_hash", "email", "sign_up_token_del_time"}).
+			AddRow(BlindIndex("testuser", shift), Encrypt("test@example.com", shift), expiredTime)
+		mock.ExpectQuery("SELECT login_hash, email, sign_up_token_del_time FROM users WHERE sign_up_token =").
 			WithArgs("expired-signup-token").
 			WillReturnRows(rows)
 
@@ -427,6 +427,77 @@ func TestBanAndUnBanUserHandler(t *testing.T) {
 		BanUserHandler(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestPriceAlertsUnit(t *testing.T) {
+	cookie := makeSessionCookie(t, "testuser")
+
+	t.Run("Create threshold alert via POST /api/alerts", func(t *testing.T) {
+		mock.ExpectQuery("SELECT is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("testuser", shift)).
+			WillReturnRows(sqlmock.NewRows([]string{"is_banned"}).AddRow(false))
+		mock.ExpectExec("INSERT INTO price_alerts").
+			WithArgs(BlindIndex("testuser", shift), "BTCUSDT", 95000.0, "above").
+			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		body, _ := json.Marshal(map[string]interface{}{
+			"symbol":       "BTCUSDT",
+			"target_price": 95000.0,
+			"direction":    "above",
+		})
+		req := httptest.NewRequest("POST", "/api/alerts", bytes.NewBuffer(body))
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		alertsHandler(w, req)
+
+		assert.Equal(t, http.StatusCreated, w.Result().StatusCode)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Invalid alert parameters rejected with HTTP 400", func(t *testing.T) {
+		mock.ExpectQuery("SELECT is_banned FROM users WHERE login_hash =").
+			WithArgs(BlindIndex("testuser", shift)).
+			WillReturnRows(sqlmock.NewRows([]string{"is_banned"}).AddRow(false))
+
+		body, _ := json.Marshal(map[string]interface{}{
+			"symbol":       "BTCUSDT",
+			"target_price": -100.0,
+			"direction":    "invalid",
+		})
+		req := httptest.NewRequest("POST", "/api/alerts", bytes.NewBuffer(body))
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		alertsHandler(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Result().StatusCode)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("checkPriceAlerts triggers notification when threshold reached", func(t *testing.T) {
+		rows := sqlmock.NewRows([]string{"id", "symbol", "target_price", "direction", "telegram_id"}).
+			AddRow(1, "BTCUSDT", 95000.0, "above", Encrypt("123456789", shift))
+		mock.ExpectQuery("SELECT a.id, a.symbol, a.target_price, a.direction, u.telegram_id FROM price_alerts").
+			WillReturnRows(rows)
+		mock.ExpectExec("UPDATE price_alerts SET is_triggered = TRUE WHERE id =").
+			WithArgs(1).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		var gotChat int64
+		var gotMsg string
+		orig := alertNotifier
+		alertNotifier = func(chatID int64, text string) error {
+			gotChat = chatID
+			gotMsg = text
+			return nil
+		}
+		defer func() { alertNotifier = orig }()
+
+		count := checkPriceAlerts([]Symbol{{Symbol: "BTCUSDT", Price: 96000.0}})
+		assert.Equal(t, 1, count)
+		assert.Equal(t, int64(123456789), gotChat)
+		assert.Contains(t, gotMsg, "BTCUSDT")
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 }

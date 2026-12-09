@@ -145,6 +145,7 @@ func main() {
 	
 	http.HandleFunc("/api/saveCoin", saveCoinHandler)
 	http.HandleFunc("/api/removeCoin", removeCoinHandler)
+	http.HandleFunc("/api/alerts", alertsHandler)
 	
 	http.HandleFunc("/api/currentPrices", func(w http.ResponseWriter, r *http.Request) {
 		apiKey := os.Getenv("BYBIT_API_KEY")

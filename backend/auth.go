@@ -139,7 +139,8 @@ func handleCheckToken(w http.ResponseWriter, r *http.Request) {
 	log.Println("---> Получен запрос на проверку токена:", requestData.Token)
 
 	var user User
-	err := db.QueryRow("SELECT login, email, sign_up_token_del_time FROM users WHERE sign_up_token = ?", requestData.Token).Scan(&user.Login, &user.Email, &user.SignUpTokenDelTime)
+	var loginHash string
+	err := db.QueryRow("SELECT login_hash, email, sign_up_token_del_time FROM users WHERE sign_up_token = ?", requestData.Token).Scan(&loginHash, &user.Email, &user.SignUpTokenDelTime)
 
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -153,12 +154,12 @@ func handleCheckToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if user.SignUpTokenDelTime != nil && time.Now().After(*user.SignUpTokenDelTime) {
-		log.Printf("Токен просрочен для пользователя: %s", user.Login)
+		log.Printf("Токен просрочен для пользователя: %s", loginHash)
 		json.NewEncoder(w).Encode(map[string]bool{"success": false})
 		return
 	}
 
-	_, err = db.Exec("UPDATE users SET sign_up_token = NULL, sign_up_token_del_time = NULL WHERE login = ?", user.Login)
+	_, err = db.Exec("UPDATE users SET sign_up_token = NULL, sign_up_token_del_time = NULL WHERE login_hash = ?", loginHash)
 	if err != nil {
 		log.Printf("Ошибка при очистке токена: %v", err)
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)

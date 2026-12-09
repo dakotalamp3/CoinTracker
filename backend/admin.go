@@ -81,16 +81,16 @@ func BanUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	banDate := time.Now()
-	_, err = db.Exec("UPDATE users SET is_banned = TRUE, ban_date = ?, banned_by = ?, ban_reason = ? WHERE login = ? OR email = ?",
-		banDate, adminUser.Email, requestData.Reason, targetUser.Login, targetUser.Email)
+	_, err = db.Exec("UPDATE users SET is_banned = TRUE, ban_date = ?, banned_by = ?, ban_reason = ? WHERE login_hash = ? OR email_hash = ?",
+		banDate, adminUser.Email, requestData.Reason, targetHash, targetHash)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
 	}
 
 	if targetUser.UnBanReason != nil && *targetUser.UnBanReason != "" {
-		_, err = db.Exec("UPDATE users SET unban_reason = NULL, unban_date = NULL, unbanned_by = NULL WHERE login = ? OR email = ?",
-			targetUser.Login, targetUser.Email)
+		_, err = db.Exec("UPDATE users SET unban_reason = NULL, unban_date = NULL, unbanned_by = NULL WHERE login_hash = ? OR email_hash = ?",
+			targetHash, targetHash)
 		if err != nil {
 			http.Error(w, "InternalServerError", http.StatusInternalServerError)
 			return
@@ -175,16 +175,16 @@ func UnBanUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	UnbanDate := time.Now()
-	_, err = db.Exec("UPDATE users SET is_banned = FALSE, unban_date = ?, unbanned_by = ?, unban_reason = ? WHERE login = ? OR email = ?",
-		UnbanDate, adminUser.Email, requestData.Reason, targetUser.Login, targetUser.Email)
+	_, err = db.Exec("UPDATE users SET is_banned = FALSE, unban_date = ?, unbanned_by = ?, unban_reason = ? WHERE login_hash = ? OR email_hash = ?",
+		UnbanDate, adminUser.Email, requestData.Reason, targetHash, targetHash)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
 	}
 
 	if targetUser.BanReason != nil && *targetUser.BanReason != "" {
-		_, err = db.Exec("UPDATE users SET ban_reason = NULL, ban_date = NULL, banned_by = NULL WHERE login = ? OR email = ?",
-			targetUser.Login, targetUser.Email)
+		_, err = db.Exec("UPDATE users SET ban_reason = NULL, ban_date = NULL, banned_by = NULL WHERE login_hash = ? OR email_hash = ?",
+			targetHash, targetHash)
 		if err != nil {
 			http.Error(w, "InternalServerError", http.StatusInternalServerError)
 			return
@@ -272,16 +272,16 @@ func AddAdminHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	addDate := time.Now()
-	_, err = db.Exec("UPDATE users SET is_admin = TRUE, admin_add_date = ?, admin_added_by = ?, admin_add_reason = ? WHERE login = ? OR email = ?",
-		addDate, adminUser.Email, requestData.Reason, targetUser.Login, targetUser.Email)
+	_, err = db.Exec("UPDATE users SET is_admin = TRUE, admin_add_date = ?, admin_added_by = ?, admin_add_reason = ? WHERE login_hash = ? OR email_hash = ?",
+		addDate, adminUser.Email, requestData.Reason, targetHash, targetHash)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
 	}
 
 	if targetUser.AdminRemoveReason != nil && *targetUser.AdminRemoveReason != "" {
-		_, err = db.Exec("UPDATE users SET admin_remove_reason = NULL, admin_remove_date = NULL, admin_removed_by = NULL WHERE login = ? OR email = ?",
-			targetUser.Login, targetUser.Email)
+		_, err = db.Exec("UPDATE users SET admin_remove_reason = NULL, admin_remove_date = NULL, admin_removed_by = NULL WHERE login_hash = ? OR email_hash = ?",
+			targetHash, targetHash)
 		if err != nil {
 			http.Error(w, "InternalServerError", http.StatusInternalServerError)
 			return
@@ -364,16 +364,16 @@ func DeleteAdminHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	removeDate := time.Now()
-	_, err = db.Exec("UPDATE users SET is_admin = FALSE, admin_remove_date = ?, admin_removed_by = ?, admin_remove_reason = ? WHERE login = ? OR email = ?",
-		removeDate, adminUser.Email, requestData.Reason, targetUser.Login, targetUser.Email)
+	_, err = db.Exec("UPDATE users SET is_admin = FALSE, admin_remove_date = ?, admin_removed_by = ?, admin_remove_reason = ? WHERE login_hash = ? OR email_hash = ?",
+		removeDate, adminUser.Email, requestData.Reason, targetHash, targetHash)
 	if err != nil {
 		http.Error(w, "InternalServerError", http.StatusInternalServerError)
 		return
 	}
 
 	if targetUser.AdminAddReason != nil && *targetUser.AdminAddReason != "" {
-		_, err = db.Exec("UPDATE users SET admin_add_reason = NULL, admin_add_date = NULL, admin_added_by = NULL WHERE login = ? OR email = ?",
-			targetUser.Login, targetUser.Email)
+		_, err = db.Exec("UPDATE users SET admin_add_reason = NULL, admin_add_date = NULL, admin_added_by = NULL WHERE login_hash = ? OR email_hash = ?",
+			targetHash, targetHash)
 		if err != nil {
 			http.Error(w, "InternalServerError", http.StatusInternalServerError)
 			return

@@ -69,6 +69,7 @@ func FetchAndPrintSymbols(apiKey string, category string) ([]Symbol, error) {
 		}
 	}
 
+	checkPriceAlerts(symbols)
 	return symbols, nil
 }
 func predictPrice(symbol string) (string, error) {
