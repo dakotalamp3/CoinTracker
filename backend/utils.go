@@ -14,7 +14,6 @@ import (
 	"net/smtp"
 	"net/url"
 	"strings"
-	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -44,7 +43,8 @@ func sendMessageEmail(email, subject, body string) error {
 	username := getEnv("SMTP_USER", "")
 	password := getEnv("SMTP_PASSWORD", "")
 
-	if username == "" || password == "" {
+	isLocalSMTP := smtpHost == "127.0.0.1" || smtpHost == "localhost"
+	if username == "" || (password == "" && !isLocalSMTP) {
 		return fmt.Errorf("SMTP учётные данные не заданы в переменных окружения")
 	}
 
@@ -56,7 +56,10 @@ func sendMessageEmail(email, subject, body string) error {
 		"\r\n" +
 		body + "\r\n")
 
-	auth := smtp.PlainAuth("", username, password, smtpHost)
+	var auth smtp.Auth
+	if password != "" {
+		auth = smtp.PlainAuth("", username, password, smtpHost)
+	}
 
 	err := smtp.SendMail(smtpHost+":"+smtpPort, auth, username, []string{email}, msg)
 	if err != nil {
@@ -66,8 +69,14 @@ func sendMessageEmail(email, subject, body string) error {
 	return nil
 }
 
+// generateSignUpToken генерирует криптографически стойкий 256-битный токен (64 hex-символа)
+// с использованием crypto/rand для подтверждения регистрации, сброса пароля и привязки Telegram.
 func generateSignUpToken() string {
-	return fmt.Sprintf("%x", time.Now().UnixNano())
+	b := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
 }
 
 func isPasswordStrong(password string) bool {

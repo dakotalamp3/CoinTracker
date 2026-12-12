@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 )
+
+var alertCheckMu sync.Mutex
 
 type PriceAlert struct {
 	ID          int     `json:"id"`
@@ -143,10 +146,15 @@ func getAlertsHandler(w http.ResponseWriter, r *http.Request) {
 
 // checkPriceAlerts проверяет активные пороговые алерты по актуальным котировкам
 // и отправляет уведомления в Telegram при достижении целевой цены.
+// Защищена мьютексом от повторной отправки при конкурентных вызовах; статус
+// is_triggered обновляется только после успешной доставки уведомления.
 func checkPriceAlerts(symbols []Symbol) int {
 	if db == nil || len(symbols) == 0 {
 		return 0
 	}
+	alertCheckMu.Lock()
+	defer alertCheckMu.Unlock()
+
 	priceMap := make(map[string]float64, len(symbols))
 	for _, s := range symbols {
 		priceMap[s.Symbol] = float64(s.Price)
@@ -191,26 +199,36 @@ func checkPriceAlerts(symbols []Symbol) int {
 			continue
 		}
 
-		if _, err := db.Exec("UPDATE price_alerts SET is_triggered = TRUE WHERE id = ?", p.id); err != nil {
+		if !p.tgID.Valid || p.tgID.String == "" {
+			log.Printf("Пропуск алерта %d: Telegram ID пользователя не привязан", p.id)
+			continue
+		}
+		decryptedID := caesarDecrypt(p.tgID.String, shift)
+		chatID, err := strconv.ParseInt(decryptedID, 10, 64)
+		if err != nil {
+			log.Printf("Ошибка расшифровки Telegram ID для алерта %d: %v", p.id, err)
+			continue
+		}
+
+		cond := ">="
+		if p.direction == "below" {
+			cond = "<="
+		}
+		msg := fmt.Sprintf("Алерт цены %s: текущая цена %.2f (условие %s %.2f)", p.symbol, currentPrice, cond, p.targetPrice)
+		if err := alertNotifier(chatID, msg); err != nil {
+			log.Printf("Ошибка отправки алерта %d в Telegram (chatID=%d): %v", p.id, chatID, err)
+			continue
+		}
+
+		res, err := db.Exec("UPDATE price_alerts SET is_triggered = TRUE WHERE id = ? AND is_triggered = FALSE", p.id)
+		if err != nil {
 			log.Printf("Ошибка обновления статуса алерта %d: %v", p.id, err)
 			continue
 		}
-		triggeredCount++
-
-		if p.tgID.Valid && p.tgID.String != "" {
-			decryptedID := caesarDecrypt(p.tgID.String, shift)
-			chatID, err := strconv.ParseInt(decryptedID, 10, 64)
-			if err == nil {
-				cond := ">="
-				if p.direction == "below" {
-					cond = "<="
-				}
-				msg := fmt.Sprintf("Алерт цены %s: текущая цена %.2f (условие %s %.2f)", p.symbol, currentPrice, cond, p.targetPrice)
-				if err := alertNotifier(chatID, msg); err != nil {
-					log.Printf("Ошибка отправки алерта в Telegram (chatID=%d): %v", chatID, err)
-				}
-			}
+		if affected, err := res.RowsAffected(); err == nil && affected == 0 {
+			continue
 		}
+		triggeredCount++
 	}
 	return triggeredCount
 }

@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"time"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
@@ -66,6 +67,7 @@ func main() {
 	defer db.Close()
 
 	go schedulePredictions()
+	go schedulePriceMonitoring(1 * time.Minute)
 
 	botToken := os.Getenv("TELEGRAM_BOT_TOKEN")
 	if botToken == "" {

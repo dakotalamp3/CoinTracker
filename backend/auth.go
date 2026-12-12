@@ -136,7 +136,7 @@ func handleCheckToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Println("---> Получен запрос на проверку токена:", requestData.Token)
+	log.Println("---> Получен запрос на проверку токена подтверждения регистрации")
 
 	var user User
 	var loginHash string
@@ -144,7 +144,7 @@ func handleCheckToken(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if err == sql.ErrNoRows {
-			log.Printf("Токен не найден в базе: %s", requestData.Token)
+			log.Println("Токен подтверждения не найден в базе")
 			json.NewEncoder(w).Encode(map[string]bool{"success": false})
 			return
 		}
@@ -166,7 +166,7 @@ func handleCheckToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("Аккаунт успешно активирован: %s", user.Login)
+	log.Printf("Аккаунт успешно активирован (login_hash=%s)", loginHash)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]bool{"success": true})
 }

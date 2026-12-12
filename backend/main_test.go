@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -500,4 +502,108 @@ func TestPriceAlertsUnit(t *testing.T) {
 		assert.Contains(t, gotMsg, "BTCUSDT")
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+
+	t.Run("Alert remains untriggered when Telegram delivery fails", func(t *testing.T) {
+		rows := sqlmock.NewRows([]string{"id", "symbol", "target_price", "direction", "telegram_id"}).
+			AddRow(2, "BTCUSDT", 95000.0, "above", Encrypt("123456789", shift))
+		mock.ExpectQuery("SELECT a.id, a.symbol, a.target_price, a.direction, u.telegram_id FROM price_alerts").
+			WillReturnRows(rows)
+
+		orig := alertNotifier
+		alertNotifier = func(chatID int64, text string) error {
+			return errors.New("telegram network error")
+		}
+		defer func() { alertNotifier = orig }()
+
+		count := checkPriceAlerts([]Symbol{{Symbol: "BTCUSDT", Price: 96000.0}})
+		assert.Equal(t, 0, count)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Concurrent checkPriceAlerts calls do not send duplicate alerts", func(t *testing.T) {
+		rows1 := sqlmock.NewRows([]string{"id", "symbol", "target_price", "direction", "telegram_id"}).
+			AddRow(3, "ETHUSDT", 3500.0, "above", Encrypt("555666", shift))
+		rows2 := sqlmock.NewRows([]string{"id", "symbol", "target_price", "direction", "telegram_id"})
+
+		mock.ExpectQuery("SELECT a.id, a.symbol, a.target_price, a.direction, u.telegram_id FROM price_alerts").
+			WillReturnRows(rows1)
+		mock.ExpectExec("UPDATE price_alerts SET is_triggered = TRUE WHERE id =").
+			WithArgs(3).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectQuery("SELECT a.id, a.symbol, a.target_price, a.direction, u.telegram_id FROM price_alerts").
+			WillReturnRows(rows2)
+
+		var mu sync.Mutex
+		sendCalls := 0
+		orig := alertNotifier
+		alertNotifier = func(chatID int64, text string) error {
+			time.Sleep(10 * time.Millisecond)
+			mu.Lock()
+			sendCalls++
+			mu.Unlock()
+			return nil
+		}
+		defer func() { alertNotifier = orig }()
+
+		var wg sync.WaitGroup
+		for i := 0; i < 2; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				checkPriceAlerts([]Symbol{{Symbol: "ETHUSDT", Price: 3600.0}})
+			}()
+		}
+		wg.Wait()
+
+		assert.Equal(t, 1, sendCalls)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Background runPriceMonitorTick fetches prices and triggers alerts", func(t *testing.T) {
+		origBybit := bybitBaseURL
+		origNotifier := alertNotifier
+		defer func() {
+			bybitBaseURL = origBybit
+			alertNotifier = origNotifier
+		}()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"retCode":0,"retMsg":"OK","result":{"list":[{"symbol":"BTCUSDT","lastPrice":"98000.0"}]}}`))
+		}))
+		defer srv.Close()
+		bybitBaseURL = srv.URL
+
+		mock.ExpectExec("INSERT INTO coin_prices").
+			WithArgs("BTCUSDT", 98000.0).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+		rows := sqlmock.NewRows([]string{"id", "symbol", "target_price", "direction", "telegram_id"}).
+			AddRow(4, "BTCUSDT", 97000.0, "above", Encrypt("777888", shift))
+		mock.ExpectQuery("SELECT a.id, a.symbol, a.target_price, a.direction, u.telegram_id FROM price_alerts").
+			WillReturnRows(rows)
+		mock.ExpectExec("UPDATE price_alerts SET is_triggered = TRUE WHERE id =").
+			WithArgs(4).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		var gotChat int64
+		alertNotifier = func(chatID int64, text string) error {
+			gotChat = chatID
+			return nil
+		}
+
+		err := runPriceMonitorTick()
+		assert.NoError(t, err)
+		assert.Equal(t, int64(777888), gotChat)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestGenerateSecureToken(t *testing.T) {
+	seen := make(map[string]bool)
+	for i := 0; i < 50; i++ {
+		tok := generateSignUpToken()
+		assert.Len(t, tok, 64)
+		assert.False(t, seen[tok], "duplicate token generated")
+		seen[tok] = true
+	}
 }

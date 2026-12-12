@@ -8,6 +8,7 @@ import (
 	"io/ioutil"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 )
@@ -136,6 +137,33 @@ func schedulePredictions() {
     for range ticker.C {
         runPredictionCycle()
     }
+}
+
+// runPriceMonitorTick выполняет один цикл фонового опроса Bybit API и проверки пороговых алертов.
+func runPriceMonitorTick() error {
+	apiKey := os.Getenv("BYBIT_API_KEY")
+	symbols, err := FetchAndPrintSymbols(apiKey, "spot")
+	if err != nil {
+		log.Printf("[МОНИТОРИНГ ЦЕН] Ошибка опроса Bybit API: %v", err)
+		return err
+	}
+	log.Printf("[МОНИТОРИНГ ЦЕН] Обновлено %d котировок, проверка алертов завершена", len(symbols))
+	return nil
+}
+
+// schedulePriceMonitoring периодически опрашивает котировки в отдельной горутине,
+// обеспечивая срабатывание пороговых уведомлений независимо от активности веб-клиентов.
+func schedulePriceMonitoring(interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	log.Printf("[МОНИТОРИНГ ЦЕН] Фоновый опрос котировок запущен (интервал: %v)", interval)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		_ = runPriceMonitorTick()
+	}
 }
 
 func runPredictionCycle() {
