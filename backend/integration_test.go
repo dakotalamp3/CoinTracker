@@ -306,3 +306,25 @@ func TestIntegrationMySQL(t *testing.T) {
 	handleAuthentication(w, req)
 	assert.Equal(t, http.StatusForbidden, w.Result().StatusCode)
 }
+
+// TestRealTelegramAlert отправляет реальное пороговое уведомление в живой Telegram-бот
+// при заданных переменных окружения TEST_REAL_TELEGRAM_TOKEN и TEST_REAL_TELEGRAM_CHAT_ID.
+func TestRealTelegramAlert(t *testing.T) {
+	token := os.Getenv("TEST_REAL_TELEGRAM_TOKEN")
+	chatIDStr := os.Getenv("TEST_REAL_TELEGRAM_CHAT_ID")
+	if token == "" || chatIDStr == "" {
+		t.Skip("TEST_REAL_TELEGRAM_TOKEN / TEST_REAL_TELEGRAM_CHAT_ID не заданы; пропуск живой отправки в Telegram")
+	}
+	realBot, err := tgbotapi.NewBotAPI(token)
+	require.NoError(t, err)
+	origBot := bot
+	bot = realBot
+	defer func() { bot = origBot }()
+
+	var chatID int64
+	_, err = fmt.Sscanf(chatIDStr, "%d", &chatID)
+	require.NoError(t, err)
+
+	err = sendMessageTelegram(chatID, "Алерт цены BTCUSDT: текущая цена 96500.00 (условие >= 95000.00) [Проверка CoinTracker]")
+	require.NoError(t, err)
+}
